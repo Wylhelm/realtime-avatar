@@ -1,40 +1,54 @@
 # Realtime Avatar API
 
-Service FastAPI qui orchestre la chaîne complète `micro → Whisper → LM Studio → XTTSv2` pour piloter un avatar Audio2Face / Unreal Engine.
+Service FastAPI qui orchestre la chaîne complète `micro → OpenAI Whisper → OpenAI LLM → ElevenLabs TTS` pour piloter un avatar Audio2Face / Unreal Engine.
 
 ## Fonctionnalités
 
 - Capture micro (sounddevice) en `.wav`
-- ASR avec `openai-whisper` (modèle `medium` par défaut)
-- Dialogue via LM Studio (API OpenAI-compatible)
-- Synthèse vocale XTTSv2 (`TTS` de Coqui) et notification à Unreal avec le chemin du fichier généré
+- ASR avec **OpenAI Whisper API** (reconnaissance vocale cloud)
+- Dialogue via **OpenAI GPT** (modèles rapides : gpt-4o-mini, gpt-3.5-turbo)
+- Synthèse vocale **ElevenLabs TTS** (synthèse vocale cloud de haute qualité)
 - Réponses HTTP prêtes à être consommées depuis Blueprint (`wav_path`, `text_response`, `latency_ms`, etc.)
+
+> 🚀 **Version Cloud** : Tous les services utilisent des APIs cloud. Aucun modèle local ni GPU requis !
 
 ## Installation
 
 ```bash
 cd realtime-avatar
-python -m venv .venv
-.venv\Scripts\activate          # PowerShell
+conda activate realtime-avatar  # ou votre environnement Python
 pip install -r requirements.txt
 ```
 
-Installer les dépendances système nécessaires à Whisper/XTTS (CUDA, ffmpeg, etc.).
+> ⚡ **Note** : Aucune dépendance système lourde requise (CUDA, ffmpeg, etc.) - tout fonctionne via APIs cloud !
 
 ## Configuration
 
-Toutes les variables peuvent être surchargées via `.env` (préfixe `AVATAR_`). Exemple :
+1. **Copiez le fichier d'exemple** :
+   ```bash
+   cp env_example.txt .env
+   ```
 
-```env
-AVATAR_LMSTUDIO__MODEL=mistralai/Mistral-7B-Instruct-v0.3
-AVATAR_LMSTUDIO__ENDPOINT=http://127.0.0.1:1234/v1/chat/completions
-AVATAR_AUDIO__DURATION_SECONDS=6.0
-AVATAR_XTTS__SPEAKER_WAV=C:/Data/voice_reference.wav
-AVATAR_XTTS__USE_CUDA=True
-```
+2. **Configurez vos clés API** dans `.env` :
+   ```env
+   # OpenAI (pour Whisper et LLM)
+   AVATAR_OPENAI_WHISPER__API_KEY=sk-your-openai-api-key-here
+   AVATAR_OPENAI__API_KEY=sk-your-openai-api-key-here
+   
+   # ElevenLabs (pour TTS)
+   AVATAR_ELEVENLABS__API_KEY=your-elevenlabs-api-key-here
+   AVATAR_ELEVENLABS__VOICE_ID=your-voice-id-here
+   
+   # Audio
+   AVATAR_AUDIO__DURATION_SECONDS=6.0
+   ```
 
-> ℹ️ Les noms imbriqués utilisent deux underscores `__` (convention Pydantic).  
-> Pour compatibilité avec d'anciens `.env`, les variantes sans double underscore (`AVATAR_LMSTUDIO_MODEL`, etc.) restent lues si présentes.
+3. **Obtenez vos clés API** :
+   - **OpenAI** : https://platform.openai.com/api-keys
+   - **ElevenLabs** : https://elevenlabs.io/app/settings/api-keys
+   - **Voice ID ElevenLabs** : https://elevenlabs.io/app/voices (cliquez sur une voix pour voir son ID)
+
+> ℹ️ Les noms imbriqués utilisent deux underscores `__` (convention Pydantic).
 
 Le service enregistre les wav entrants/sortants dans `data/input` et `data/output`. Les fichiers sont écrasés à chaque nouvelle requête (`user.wav` et `reply.wav`) pour éviter l'accumulation de fichiers.
 
@@ -51,7 +65,7 @@ Endpoints principaux :
 
 ## Exemple de requête
 
-L'endpoint `/converse` ne prend aucun paramètre. Il enregistre automatiquement l'audio du microphone, le transcrit, génère une réponse via LM Studio, et synthétise la voix avec XTTS.
+L'endpoint `/converse` ne prend aucun paramètre. Il enregistre automatiquement l'audio du microphone, le transcrit avec OpenAI Whisper, génère une réponse via OpenAI GPT, et synthétise la voix avec ElevenLabs TTS.
 
 ```bash
 # Avec curl (PowerShell)
@@ -123,8 +137,8 @@ python test_e2e.py
 Le script effectue automatiquement :
 
 1. **Test de santé** : Vérifie que le serveur est accessible et affiche les modèles configurés
-2. **Test avec texte simulé** : Teste la pipeline complète (LM Studio → XTTS) en bypassant le micro et Whisper
-3. **Test avec enregistrement réel** (optionnel) : Teste la pipeline complète avec capture micro → Whisper → LM Studio → XTTS
+2. **Test avec texte simulé** : Teste la pipeline complète (OpenAI LLM → ElevenLabs TTS) en bypassant le micro et Whisper
+3. **Test avec enregistrement réel** (optionnel) : Teste la pipeline complète avec capture micro → OpenAI Whisper → OpenAI LLM → ElevenLabs TTS
 
 Le script valide :
 - ✅ Accessibilité du serveur
@@ -140,14 +154,24 @@ python test_e2e.py http://127.0.0.1:8000
 
 ## Optimisations de performance
 
-- **Préchargement des modèles** : Les modèles Whisper et XTTS sont chargés au démarrage du serveur (via l'event handler `startup`), évitant ainsi le délai de chargement lors de la première requête.
-- **Précalcul de l'embedding vocal** : L'embedding de la voix de référence (speaker embedding) est précalculé une seule fois au démarrage et réutilisé pour toutes les synthèses vocales, évitant le recalcul coûteux à chaque requête (gain de plusieurs secondes par requête).
-- **Session HTTP réutilisable** : Les requêtes vers LM Studio utilisent une session HTTP persistante pour bénéficier du pooling de connexions et réduire la latence.
-- **Cache des modèles** : Les modèles chargés restent en mémoire entre les requêtes grâce à un cache manuel.
+- **APIs cloud** : Tous les services utilisent des APIs cloud optimisées, généralement plus rapides que les modèles locaux
+- **Pas de préchargement** : Aucun modèle à télécharger ou charger localement - démarrage instantané
+- **Session HTTP réutilisable** : Les requêtes vers ElevenLabs utilisent une session HTTP persistante pour bénéficier du pooling de connexions
+- **Streaming** : Le LLM et le TTS utilisent le streaming pour réduire la latence perçue
+- **Modèles rapides** : Utilisation de modèles optimisés pour la vitesse (gpt-4o-mini, eleven_turbo_v2_5)
+
+## Avantages de la version cloud
+
+✅ **Pas de GPU requis** - Fonctionne sur n'importe quel ordinateur  
+✅ **Pas de téléchargement de modèles** - Démarrage instantané  
+✅ **Mises à jour automatiques** - Toujours les dernières versions des modèles  
+✅ **Meilleure qualité** - Accès aux modèles les plus avancés  
+✅ **Scalabilité** - Pas de limitation matérielle locale  
 
 ## Notes
 
-- `skip_recording` + `user_text_override` dans la requête permettent de tester sans micro.
-- Vérifie que LM Studio et XTTS tournent **avant** d'appeler `/converse` pour éviter les timeouts.
-- Les modèles Whisper/XTTS sont préchargés au démarrage du serveur pour des performances optimales dès la première requête.
+- Les clés API sont **obligatoires** - configurez-les dans votre fichier `.env`
+- Le service vérifie la validité des clés API au démarrage
+- Les voix ElevenLabs de la bibliothèque (premade voices) sont accessibles même si elles n'apparaissent pas dans la liste de vérification
+- Consultez `env_example.txt` pour tous les paramètres de configuration disponibles
 

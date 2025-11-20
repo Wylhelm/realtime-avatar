@@ -34,18 +34,34 @@ class ElevenLabsTTS:
         })
 
     def preload(self) -> None:
-        """Verify API connection and voice availability."""
+        """Verify API connection by testing API key validity."""
         try:
-            # Test API connection by getting voice details
+            # Test API connection by listing voices (this verifies API key works)
+            # Note: This only returns custom/cloned voices, not premade library voices
+            # Premade voices can still be used via API if you have the correct voice ID
             response = self.session.get(
-                f"{self.base_url}/voices/{self.voice_id}",
+                f"{self.base_url}/voices",
                 timeout=10.0
             )
             response.raise_for_status()
-            logger.info("ElevenLabs TTS API client ready (voice_id: %s)", self.voice_id)
+            voices_data = response.json()
+            custom_voice_count = len(voices_data.get("voices", []))
+            
+            logger.info(
+                "ElevenLabs TTS API client ready (API key verified, %d custom voices found, "
+                "voice_id: %s - note: premade library voices are accessible but not listed here)",
+                custom_voice_count,
+                self.voice_id
+            )
+        except requests.exceptions.HTTPError as exc:
+            if exc.response.status_code == 401:
+                logger.error("ElevenLabs API authentication failed. Please check your API key.")
+            else:
+                logger.warning("Could not verify ElevenLabs API connection (HTTP %s): %s", exc.response.status_code, exc)
+            logger.info("ElevenLabs TTS API client initialized (verification skipped - will test on first use)")
         except Exception as exc:
-            logger.warning("Could not verify ElevenLabs voice: %s", exc)
-            logger.info("ElevenLabs TTS API client initialized (verification skipped)")
+            logger.warning("Could not verify ElevenLabs API connection: %s", exc)
+            logger.info("ElevenLabs TTS API client initialized (verification skipped - will test on first use)")
 
     def synthesize_to_file(
         self,
