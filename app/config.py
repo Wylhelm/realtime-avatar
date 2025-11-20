@@ -40,7 +40,7 @@ class XTTSSettings(BaseSettings):
     model_name: str = Field(default="tts_models/multilingual/multi-dataset/xtts_v2")
     language: str = Field(default="fr")
     use_cuda: bool = Field(default=True)
-    speaker_wav: Path = Field(default=BASE_DIR / "data/refvoice/inessas.wav")
+    speaker_wav: Path = Field(default=BASE_DIR / "data/refvoice/Prompt_Recording.wav")
 
 class Settings(BaseSettings):
     app_name: str = "Realtime Avatar API"

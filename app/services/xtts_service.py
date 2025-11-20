@@ -57,34 +57,63 @@ class XTTSService:
         """Precompute and cache the speaker embedding and GPT conditioning latents."""
         speaker_wav_path = self._get_speaker_wav_path()
         if not speaker_wav_path:
-            logger.debug("No speaker WAV file configured, skipping embedding precomputation")
-            return
+            raise XTTSServiceError("No speaker WAV file configured. Please set speaker_wav in settings.")
 
         try:
             tts_model = self.model
             
-            # Use the unified method if possible
-            if hasattr(tts_model, 'get_conditioning_latents'):
-                logger.info("Precomputing speaker embedding and GPT conditioning latents from '%s'...", speaker_wav_path)
-                self._gpt_cond_latent, self._speaker_embedding = tts_model.get_conditioning_latents(audio_path=speaker_wav_path)
-                self._speaker_wav_path = speaker_wav_path
-                return
-                
-            # Fallback to digging into synthesizer
+            # Try to get embeddings through the synthesizer
             if hasattr(tts_model, 'synthesizer'):
                 synthesizer = tts_model.synthesizer
-                xtts_model = synthesizer.tts_model
+                if hasattr(synthesizer, 'tts_model'):
+                    xtts_model = synthesizer.tts_model
+                    
+                    # Try get_conditioning_latents method
+                    if hasattr(xtts_model, 'get_conditioning_latents'):
+                        logger.info("Precomputing speaker embedding and GPT conditioning latents from '%s'...", speaker_wav_path)
+                        result = xtts_model.get_conditioning_latents(audio_path=speaker_wav_path)
+                        if result is None or len(result) != 2:
+                            raise XTTSServiceError("get_conditioning_latents returned invalid result")
+                        self._gpt_cond_latent, self._speaker_embedding = result
+                        self._speaker_wav_path = speaker_wav_path
+                        
+                        # Ensure embeddings are on GPU if CUDA is available
+                        if self.settings.use_cuda and torch.cuda.is_available():
+                            if isinstance(self._gpt_cond_latent, torch.Tensor):
+                                self._gpt_cond_latent = self._gpt_cond_latent.to('cuda')
+                            if isinstance(self._speaker_embedding, torch.Tensor):
+                                self._speaker_embedding = self._speaker_embedding.to('cuda')
+                            logger.info("Speaker embeddings moved to GPU")
+                        
+                        logger.info("Speaker embeddings computed successfully")
+                        return
+            
+            # Try the unified method on the TTS model itself
+            if hasattr(tts_model, 'get_conditioning_latents'):
+                logger.info("Precomputing speaker embedding using TTS model method from '%s'...", speaker_wav_path)
+                result = tts_model.get_conditioning_latents(audio_path=speaker_wav_path)
+                if result is None or len(result) != 2:
+                    raise XTTSServiceError("get_conditioning_latents returned invalid result")
+                self._gpt_cond_latent, self._speaker_embedding = result
+                self._speaker_wav_path = speaker_wav_path
                 
-                if hasattr(xtts_model, 'get_conditioning_latents'):
-                    logger.info("Precomputing speaker embedding and GPT conditioning latents from '%s'...", speaker_wav_path)
-                    self._gpt_cond_latent, self._speaker_embedding = xtts_model.get_conditioning_latents(audio_path=speaker_wav_path)
-                    self._speaker_wav_path = speaker_wav_path
-                    return
+                # Ensure embeddings are on GPU if CUDA is available
+                if self.settings.use_cuda and torch.cuda.is_available():
+                    if isinstance(self._gpt_cond_latent, torch.Tensor):
+                        self._gpt_cond_latent = self._gpt_cond_latent.to('cuda')
+                    if isinstance(self._speaker_embedding, torch.Tensor):
+                        self._speaker_embedding = self._speaker_embedding.to('cuda')
+                    logger.info("Speaker embeddings moved to GPU")
+                
+                logger.info("Speaker embeddings computed successfully")
+                return
             
-            logger.warning("Could not precompute embeddings - will rely on runtime computation")
+            raise XTTSServiceError("Could not find method to compute speaker embeddings. XTTS model may not support this operation.")
             
+        except XTTSServiceError:
+            raise
         except Exception as exc:
-            logger.warning("Failed to precompute speaker embedding: %s", exc, exc_info=True)
+            raise XTTSServiceError(f"Failed to precompute speaker embedding: {exc}") from exc
 
     def preload(self) -> None:
         """Preload the XTTS model and precompute speaker embedding."""
@@ -121,7 +150,10 @@ class XTTSService:
 
         # Ensure embeddings are ready
         if self._gpt_cond_latent is None or self._speaker_embedding is None:
+            logger.warning("Speaker embeddings not precomputed, computing now...")
             self._precompute_speaker_embedding()
+            if self._gpt_cond_latent is None or self._speaker_embedding is None:
+                raise XTTSServiceError("Failed to compute speaker embeddings. Cannot synthesize audio.")
         
         try:
             synthesizer = self.model.synthesizer
