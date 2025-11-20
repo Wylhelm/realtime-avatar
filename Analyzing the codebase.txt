@@ -1,0 +1,224 @@
+OPENAVATARCHAT Analyzing the codebase to identify performance optimizations. Reviewing the XTTS handler and related components.
+
+
+[3 tools called]
+
+
+Reading the full XTTS handler to understand the implementation:
+
+
+[3 tools called]
+
+
+Checking how the chat engine processes data and handles streaming:
+
+
+[3 tools called]
+
+
+Reviewing the LLM handler to understand the streaming pipeline:
+
+
+[3 tools called]
+
+
+## Performance optimizations
+
+### 1. Model loading and caching (critical)
+The TTS model is loaded once at startup and kept in memory:
+
+```112:116:src/handlers/tts/xtts/tts_handler_xtts.py
+        try:
+            self.tts_model = TTS(self.model_name, gpu=self.gpu)
+            logger.info("XTTS model loaded successfully")
+        except Exception as e:
+            logger.error(f"Failed to load XTTS model: {e}", exc_info=True)
+```
+
+The model is stored in `self.tts_model` and reused for all requests. Avoid reloading the model per request.
+
+### 2. Incremental sentence processing (critical)
+The TTS handler processes text incrementally as it streams from the LLM, not after the full text:
+
+```336:375:src/handlers/tts/xtts/tts_handler_xtts.py
+        text_end = inputs.data.get_meta("avatar_text_end", False)
+        if not text_end:
+            # Split on sentence-ending punctuation only (not commas for French)
+            sentences = re.split(r'(?<=[.!?。！？])\s+', context.input_text)
+            if len(sentences) > 1:  # At least one complete sentence
+                complete_sentences = sentences[:-1]  # Complete sentences
+                context.input_text = sentences[-1]  # Remaining incomplete part
+
+                # Process complete sentences
+                for sentence in complete_sentences:
+                    if len(sentence.strip()) < 1:
+                        continue
+                    # Normalize punctuation spacing for French
+                    sentence = re.sub(r'\s*([,.])\s*', r'\1 ', sentence)  # No space before comma/period
+                    sentence = re.sub(r'\s*([:;!?])\s*', r' \1 ', sentence)  # Space before : ; ! ?
+                    sentence = re.sub(r'\s+', ' ', sentence)  # Normalize multiple spaces
+                    sentence = sentence.strip()
+                    
+                    # Remove duplicate words/phrases at the end
+                    sentence = self._remove_duplicate_endings(sentence)
+                    
+                    # Split very long sentences (XTTS works best with reasonable length)
+                    max_chunk_length = 4000  # Safe limit
+                    if len(sentence) > max_chunk_length:
+                        # Split on punctuation or commas for very long sentences
+                        chunks = re.split(r'([,.;:!?])\s+', sentence)
+                        current_chunk = ""
+                        for i in range(0, len(chunks), 2):
+                            if i < len(chunks):
+                                part = chunks[i] + (chunks[i+1] if i+1 < len(chunks) else "")
+                                if len(current_chunk) + len(part) > max_chunk_length and current_chunk:
+                                    # Process current chunk
+                                    self._process_sentence_chunk(current_chunk.strip(), speech_id, output_definition, context)
+                                    current_chunk = part
+                                else:
+                                    current_chunk += part
+                        if current_chunk.strip():
+                            self._process_sentence_chunk(current_chunk.strip(), speech_id, output_definition, context)
+                    else:
+                        self._process_sentence_chunk(sentence, speech_id, output_definition, context)
+```
+
+This enables:
+- Processing sentences as they arrive
+- Starting TTS while the LLM is still generating
+- Parallel pipeline instead of sequential waiting
+
+### 3. Streaming pipeline architecture
+The LLM streams text chunks via `yield`:
+
+```248:275:src/handlers/llm/openai_compatible/llm_handler_openai_compatible.py
+            for chunk in completion:
+                if (chunk and chunk.choices and chunk.choices[0] and chunk.choices[0].delta.content):
+                    output_text = chunk.choices[0].delta.content
+                    # Ensure UTF-8 encoding is preserved
+                    if isinstance(output_text, bytes):
+                        output_text = output_text.decode('utf-8')
+                    
+                    # Simple check for obvious infinite loops (same word repeated many times)
+                    # Only stop if we see the exact same word/token repeated 5+ times in a row
+                    if len(output_text.strip()) > 0:
+                        words = output_text.strip().split()
+                        if len(words) >= 5:
+                            # Check if last 5 words are all the same
+                            last_5_words = words[-5:]
+                            if len(set(last_5_words)) == 1:  # All words are identical
+                                logger.warning(f"Stopping LLM stream due to word repetition: '{last_5_words[0]}'")
+                                break
+                    
+                    context.output_texts += output_text
+                    # Log if we see "tre" which might indicate "être" was corrupted
+                    if 'tre' in output_text.lower() and 'être' not in context.output_texts.lower():
+                        logger.warning(f"Possible corruption: 'tre' detected in chunk: '{output_text}'")
+                    logger.info(output_text)
+                    output = DataBundle(output_definition)
+                    output.set_main_data(output_text)
+                    output.add_meta("avatar_text_end", False)
+                    output.add_meta("speech_id", speech_id)
+                    yield output
+```
+
+Each text chunk is immediately passed to the TTS handler, creating a pipeline.
+
+### 4. Immediate audio submission
+Each generated audio chunk is submitted immediately:
+
+```297:302:src/handlers/tts/xtts/tts_handler_xtts.py
+            output = DataBundle(output_definition)
+            output.set_main_data(output_audio)
+            output.add_meta("avatar_speech_end", False)
+            output.add_meta("speech_id", speech_id)
+            logger.info(f"XTTS generated audio: shape={output_audio.shape}, sample_rate={self.sample_rate}")
+            context.submit_data(output)
+```
+
+This allows downstream processing to start while the next chunk is generated.
+
+### 5. Sentence chunking
+Long sentences are split into manageable chunks:
+
+```358:375:src/handlers/tts/xtts/tts_handler_xtts.py
+                    max_chunk_length = 4000  # Safe limit
+                    if len(sentence) > max_chunk_length:
+                        # Split on punctuation or commas for very long sentences
+                        chunks = re.split(r'([,.;:!?])\s+', sentence)
+                        current_chunk = ""
+                        for i in range(0, len(chunks), 2):
+                            if i < len(chunks):
+                                part = chunks[i] + (chunks[i+1] if i+1 < len(chunks) else "")
+                                if len(current_chunk) + len(part) > max_chunk_length and current_chunk:
+                                    # Process current chunk
+                                    self._process_sentence_chunk(current_chunk.strip(), speech_id, output_definition, context)
+                                    current_chunk = part
+                                else:
+                                    current_chunk += part
+                        if current_chunk.strip():
+                            self._process_sentence_chunk(current_chunk.strip(), speech_id, output_definition, context)
+                    else:
+                        self._process_sentence_chunk(sentence, speech_id, output_definition, context)
+```
+
+This prevents long processing delays on very long sentences.
+
+### 6. Duplicate detection
+Processed sentences are tracked to avoid reprocessing:
+
+```227:252:src/handlers/tts/xtts/tts_handler_xtts.py
+        # Normalize sentence for duplicate detection
+        normalized = re.sub(r'\s+', ' ', clean_sentence.lower().strip())
+        
+        # Check if we've already processed this sentence (or a very similar one)
+        if normalized in context.processed_sentences:
+            logger.warning(f"Skipping duplicate sentence: '{clean_sentence[:50]}...'")
+            return
+        
+        # Also check for partial matches (if this sentence contains or is contained in a processed one)
+        is_duplicate = False
+        for processed in context.processed_sentences:
+            if len(normalized) > 15 and len(processed) > 15:  # Only check longer sentences
+                # Check if one is a substring of the other (with some overlap threshold)
+                if normalized in processed or processed in normalized:
+                    # Check if they share significant content (at least 80% overlap)
+                    words_normalized = set(normalized.split())
+                    words_processed = set(processed.split())
+                    if len(words_normalized) > 0 and len(words_processed) > 0:
+                        overlap = len(words_normalized & words_processed) / max(len(words_normalized), len(words_processed))
+                        if overlap > 0.8:  # 80% word overlap
+                            is_duplicate = True
+                            logger.warning(f"Skipping similar sentence (overlap: {overlap:.2f}): '{clean_sentence[:50]}...'")
+                            break
+        
+        if is_duplicate:
+            return
+```
+
+### 7. GPU acceleration
+GPU is enabled in the config:
+
+```43:43:config/chat_with_lam_inessa_xtts.yaml
+        gpu: True  # Use GPU if available
+```
+
+## What to apply in your application
+
+1. Load the model once at startup and keep it in memory.
+2. Process text incrementally by sentence, not after the full text.
+3. Stream audio chunks as they are generated; don't wait for the entire audio.
+4. Use a pipeline: LLM → TTS → output, processing in parallel.
+5. Split long sentences into smaller chunks (e.g., 4000 chars).
+6. Enable GPU if available.
+7. Avoid blocking file I/O; use in-memory processing when possible.
+
+## Common performance pitfalls to avoid
+
+- Waiting for complete text before starting TTS
+- Reloading the model per request
+- Generating entire audio before outputting
+- Processing sequentially instead of pipelining
+- Blocking on file writes
+
+The main difference is pipelined, incremental processing instead of sequential batch processing.

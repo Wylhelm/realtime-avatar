@@ -29,27 +29,27 @@ conversation_service = ConversationService(settings)
 
 @app.on_event("startup")
 async def startup_event() -> None:
-    """Preload models at server startup to avoid loading delay on first request."""
-    logger.info("Preloading models at startup...")
-    logger.info("LM Studio endpoint: %s", settings.lmstudio.endpoint)
+    """Verify cloud API connections at server startup."""
+    logger.info("Verifying cloud API connections at startup...")
+    logger.info("OpenAI model: %s", settings.openai.model)
+    logger.info("ElevenLabs voice: %s", settings.elevenlabs.voice_id)
     try:
-        # Preload Whisper model
+        # Verify API connections (no model preloading needed for cloud APIs)
         conversation_service.asr.preload()
-        # Preload XTTS model
         conversation_service.tts.preload()
-        logger.info("All models preloaded successfully. Server is ready.")
+        logger.info("All cloud API connections verified. Server is ready.")
     except Exception as exc:
-        logger.error("Failed to preload models: %s", exc, exc_info=True)
-        # Don't raise - allow server to start but first request will be slow
-        logger.warning("Server started but models not preloaded. First request will be slower.")
+        logger.error("Failed to verify API connections: %s", exc, exc_info=True)
+        # Don't raise - allow server to start but first request may fail
+        logger.warning("Server started but API connections not verified. First request may fail.")
 
 
 @app.on_event("shutdown")
 async def shutdown_event() -> None:
     """Clean up resources on server shutdown."""
     logger.info("Shutting down server...")
-    # Close the HTTP session for LM Studio
-    conversation_service.lmstudio.session.close()
+    # Close the HTTP session for ElevenLabs
+    conversation_service.tts.session.close()
     logger.info("Server shutdown complete.")
 
 
@@ -58,8 +58,8 @@ def health() -> HealthResponse:
     """Simple readiness probe for Unreal."""
     return HealthResponse(
         status="ok",
-        whisper_model=settings.whisper.model_name,
-        lm_model=settings.lmstudio.model,
+        whisper_model="openai-whisper-1",
+        lm_model=settings.openai.model,
     )
 
 

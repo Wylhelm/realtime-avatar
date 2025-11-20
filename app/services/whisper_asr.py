@@ -24,19 +24,25 @@ class WhisperASR:
     def __init__(self, settings: WhisperSettings):
         self.settings = settings
         self._model = None
+        self._device = None
+        self._compute_type = None
 
     @property
     def model(self) -> WhisperModel:
         """Lazy-load the Whisper model on first access."""
         if self._model is None:
             model_size = self.settings.model_name
-            # Determine device automatically
-            device = "cuda" if torch.cuda.is_available() else "cpu"
-            compute_type = "float16" if device == "cuda" else "int8"
-            
-            logger.info("Loading Faster Whisper model '%s' (device=%s, compute_type=%s)…", 
-                        model_size, device, compute_type)
-            
+            device, compute_type = self._select_runtime()
+            self._device = device
+            self._compute_type = compute_type
+
+            logger.info(
+                "Loading Faster Whisper model '%s' (device=%s, compute_type=%s)…",
+                model_size,
+                device,
+                compute_type,
+            )
+
             try:
                 self._model = WhisperModel(
                     model_size, 
@@ -53,6 +59,22 @@ class WhisperASR:
                 )
                 
         return self._model
+
+    def _select_runtime(self) -> tuple[str, str]:
+        device_pref = (self.settings.device_preference or "auto").lower()
+        compute_pref = (self.settings.compute_type or "auto").lower()
+
+        if device_pref == "auto":
+            device = "cuda" if torch.cuda.is_available() else "cpu"
+        else:
+            device = device_pref
+
+        if compute_pref == "auto":
+            compute_type = "float16" if device == "cuda" else "int8"
+        else:
+            compute_type = compute_pref
+
+        return device, compute_type
 
     def preload(self) -> None:
         """Preload the Whisper model to avoid loading delay on first request."""

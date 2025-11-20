@@ -1,0 +1,141 @@
+# ============================================================================
+# Configuration Realtime Avatar API
+# ============================================================================
+# Copiez ce fichier vers .env et modifiez les valeurs selon vos besoins
+# 
+# Convention de nommage :
+# - Préfixe : AVATAR_
+# - Noms imbriqués : utilisez deux underscores __ (ex: LMSTUDIO__ENDPOINT)
+# ============================================================================
+
+# ============================================================================
+# Configuration Audio (Enregistrement Micro)
+# ============================================================================
+
+# Durée d'enregistrement en secondes (min: 1.0, max: 30.0)
+AVATAR_AUDIO__DURATION_SECONDS=6.0
+
+# Taux d'échantillonnage (Hz) - 16000 est recommandé pour Whisper
+AVATAR_AUDIO__SAMPLE_RATE=16000
+
+# Nombre de canaux audio (1 = mono, 2 = stéréo)
+AVATAR_AUDIO__CHANNELS=1
+
+# Index du périphérique audio (None = périphérique par défaut)
+# Pour lister les périphériques disponibles, utilisez : python -c "import sounddevice; print(sounddevice.query_devices())"
+# AVATAR_AUDIO__DEVICE=None
+
+# ============================================================================
+# Configuration OpenAI Whisper API (Reconnaissance Vocale)
+# ============================================================================
+
+# Clé API OpenAI (obligatoire)
+# Obtenez votre clé sur : https://platform.openai.com/api-keys
+AVATAR_OPENAI_WHISPER__API_KEY=sk-your-openai-api-key-here
+
+# Langue de transcription (code ISO 639-1, ex: fr, en, es, de)
+AVATAR_OPENAI_WHISPER__LANGUAGE=fr
+
+# Prompt initial pour guider la transcription (aide à améliorer la précision)
+AVATAR_OPENAI_WHISPER__INITIAL_PROMPT=Conversation en français.
+
+# ============================================================================
+# Configuration OpenAI LLM (Modèle de Langage)
+# ============================================================================
+
+# Clé API OpenAI (obligatoire)
+# Utilisez la même clé que pour Whisper ou une clé séparée
+AVATAR_OPENAI__API_KEY=sk-your-openai-api-key-here
+
+# Modèle OpenAI à utiliser
+# Modèles rapides recommandés : gpt-4o-mini, gpt-3.5-turbo
+# Pour plus de qualité : gpt-4o, gpt-4-turbo
+AVATAR_OPENAI__MODEL=gpt-4o-mini
+
+# Prompt système pour définir le comportement de l'assistant
+AVATAR_OPENAI__SYSTEM_PROMPT=Tu es une assistante virtuelle intelligente et amicale nommée Inès. Réponds de manière concise et naturelle, comme dans une conversation orale. Évite les listes à puces et le markdown complexe. Tes réponses doivent être courtes (1-2 phrases maximum).
+
+# Température pour la génération (0.0 = déterministe, 1.0 = très créatif)
+# Valeur recommandée : 0.7
+AVATAR_OPENAI__TEMPERATURE=0.7
+
+# Nombre maximum de tokens dans la réponse (réduire pour des réponses plus courtes et rapides)
+AVATAR_OPENAI__MAX_TOKENS=150
+
+# Top-p (nucleus sampling) - contrôle la diversité des réponses
+# Valeur recommandée : 0.9
+AVATAR_OPENAI__TOP_P=0.9
+
+# ============================================================================
+# Configuration ElevenLabs TTS (Synthèse Vocale)
+# ============================================================================
+
+# Clé API ElevenLabs (obligatoire)
+# Obtenez votre clé sur : https://elevenlabs.io/app/settings/api-keys
+AVATAR_ELEVENLABS__API_KEY=your-elevenlabs-api-key-here
+
+# ID de la voix ElevenLabs (obligatoire)
+# Trouvez les voix disponibles sur : https://elevenlabs.io/app/voices
+# Exemples de voix françaises : Rachel, Domi, Bella, Antoni, Elli, Josh, Arnold, Adam, Sam
+AVATAR_ELEVENLABS__VOICE_ID=your-voice-id-here
+
+# Modèle ElevenLabs à utiliser
+# Options : eleven_turbo_v2_5 (rapide), eleven_multilingual_v2 (multilingue), eleven_monolingual_v1 (anglais uniquement)
+AVATAR_ELEVENLABS__MODEL_ID=eleven_turbo_v2_5
+
+# Stabilité de la voix (0.0 = très variable, 1.0 = très stable)
+# Valeur recommandée : 0.5
+AVATAR_ELEVENLABS__STABILITY=0.5
+
+# Similarity boost (0.0 = moins similaire à la voix originale, 1.0 = très similaire)
+# Valeur recommandée : 0.75
+AVATAR_ELEVENLABS__SIMILARITY_BOOST=0.75
+
+# Style (0.0 = style minimal, 1.0 = style maximal)
+# Valeur recommandée : 0.0
+AVATAR_ELEVENLABS__STYLE=0.0
+
+# Utiliser le boost du locuteur (améliore la clarté)
+AVATAR_ELEVENLABS__USE_SPEAKER_BOOST=True
+
+# Timeout pour les requêtes vers ElevenLabs (en secondes)
+AVATAR_ELEVENLABS__REQUEST_TIMEOUT=60.0
+
+# ============================================================================
+# Configuration des Chemins (Optionnel - valeurs par défaut généralement OK)
+# ============================================================================
+
+# Répertoire pour les fichiers audio d'entrée (enregistrements micro)
+# AVATAR_INPUT_AUDIO_DIR=data/input
+
+# Répertoire pour les fichiers audio de sortie (synthèse vocale)
+# AVATAR_OUTPUT_AUDIO_DIR=data/output
+
+# ============================================================================
+# Notes importantes
+# ============================================================================
+# 
+# 1. Configuration Cloud APIs :
+#    - Tous les services (Whisper, LLM, TTS) utilisent maintenant des APIs cloud
+#    - Aucun modèle local n'est nécessaire, pas besoin de GPU
+#    - Les clés API sont obligatoires pour tous les services
+#
+# 2. OpenAI API :
+#    - Utilisez la même clé API pour Whisper et LLM, ou des clés séparées
+#    - Obtenez votre clé sur : https://platform.openai.com/api-keys
+#    - Le modèle gpt-4o-mini est recommandé pour la vitesse
+#    - Consultez les tarifs sur : https://openai.com/pricing
+#
+# 3. ElevenLabs API :
+#    - Obtenez votre clé API sur : https://elevenlabs.io/app/settings/api-keys
+#    - Trouvez les voix disponibles sur : https://elevenlabs.io/app/voices
+#    - Le modèle eleven_turbo_v2_5 est recommandé pour la vitesse
+#    - Consultez les tarifs sur : https://elevenlabs.io/pricing
+#
+# 4. Performance :
+#    - Les APIs cloud sont généralement plus rapides que les modèles locaux
+#    - Pas besoin de télécharger ou charger des modèles
+#    - Nécessite une connexion Internet stable
+#
+# ============================================================================
+
