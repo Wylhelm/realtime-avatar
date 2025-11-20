@@ -20,6 +20,9 @@ spacy>=3.7.4
 
 # ML/AI dependencies
 transformers>=4.52.1,<4.56
+# PyTorch: Install from https://pytorch.org for optimal Metal (MPS) support on Mac Silicon
+# On Mac: PyTorch includes Metal support by default (MPS backend)
+# On Linux/Windows: Install with CUDA support if needed
 torch>=2.0.0
 
 # HTTP client

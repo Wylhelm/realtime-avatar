@@ -39,7 +39,8 @@ class LMStudioSettings(BaseSettings):
 class XTTSSettings(BaseSettings):
     model_name: str = Field(default="tts_models/multilingual/multi-dataset/xtts_v2")
     language: str = Field(default="fr")
-    use_cuda: bool = Field(default=True)
+    use_cuda: bool = Field(default=True, description="Use GPU acceleration (CUDA on Linux/Windows, MPS on Mac Silicon)")
+    use_gpu: bool = Field(default=True, description="Use GPU acceleration (auto-detects CUDA or MPS)")
     speaker_wav: Path = Field(default=BASE_DIR / "data/refvoice/Prompt_Recording.wav")
 
 class Settings(BaseSettings):

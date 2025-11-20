@@ -10,6 +10,7 @@ from faster_whisper import WhisperModel
 import torch
 
 from app.config import WhisperSettings
+from app.utils import get_best_device
 
 logger = logging.getLogger(__name__)
 
@@ -30,9 +31,18 @@ class WhisperASR:
         """Lazy-load the Whisper model on first access."""
         if self._model is None:
             model_size = self.settings.model_name
-            # Determine device automatically
-            device = "cuda" if torch.cuda.is_available() else "cpu"
-            compute_type = "float16" if device == "cuda" else "int8"
+            # faster-whisper uses CTranslate2 which supports CUDA but not MPS
+            # On Mac Silicon, we'll use CPU (which is still fast with int8)
+            # On Linux/Windows with CUDA, we use GPU
+            best_device = get_best_device()
+            if best_device == "cuda":
+                device = "cuda"
+                compute_type = "float16"
+            else:
+                # Use CPU for MPS (Mac) or when no GPU is available
+                # faster-whisper doesn't support MPS directly
+                device = "cpu"
+                compute_type = "int8"
             
             logger.info("Loading Faster Whisper model '%s' (device=%s, compute_type=%s)…", 
                         model_size, device, compute_type)

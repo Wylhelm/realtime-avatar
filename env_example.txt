@@ -1,0 +1,131 @@
+# ============================================================================
+# Configuration Realtime Avatar API
+# ============================================================================
+# Copiez ce fichier vers .env et modifiez les valeurs selon vos besoins
+# 
+# Convention de nommage :
+# - Préfixe : AVATAR_
+# - Noms imbriqués : utilisez deux underscores __ (ex: LMSTUDIO__ENDPOINT)
+# ============================================================================
+
+# ============================================================================
+# Configuration Audio (Enregistrement Micro)
+# ============================================================================
+
+# Durée d'enregistrement en secondes (min: 1.0, max: 30.0)
+AVATAR_AUDIO__DURATION_SECONDS=6.0
+
+# Taux d'échantillonnage (Hz) - 16000 est recommandé pour Whisper
+AVATAR_AUDIO__SAMPLE_RATE=16000
+
+# Nombre de canaux audio (1 = mono, 2 = stéréo)
+AVATAR_AUDIO__CHANNELS=1
+
+# Index du périphérique audio (None = périphérique par défaut)
+# Pour lister les périphériques disponibles, utilisez : python -c "import sounddevice; print(sounddevice.query_devices())"
+# AVATAR_AUDIO__DEVICE=None
+
+# ============================================================================
+# Configuration Whisper (Reconnaissance Vocale)
+# ============================================================================
+
+# Modèle Whisper à utiliser
+# Options : tiny, base, small, medium, large, large-v2, large-v3
+# Plus le modèle est grand, plus la précision est élevée mais plus lent
+AVATAR_WHISPER__MODEL_NAME=medium
+
+# Langue de transcription (code ISO 639-1, ex: fr, en, es, de)
+AVATAR_WHISPER__LANGUAGE=fr
+
+# Prompt initial pour guider la transcription (aide à améliorer la précision)
+AVATAR_WHISPER__INITIAL_PROMPT=Conversation en français.
+
+# ============================================================================
+# Configuration LM Studio (LLM)
+# ============================================================================
+
+# Endpoint de l'API LM Studio (format OpenAI-compatible)
+# Sur Mac/Linux : http://127.0.0.1:1234/v1/chat/completions
+# Sur réseau local : http://10.0.0.173:1234/v1/chat/completions
+AVATAR_LMSTUDIO__ENDPOINT=http://127.0.0.1:1234/v1/chat/completions
+
+# Modèle LLM à utiliser (doit correspondre au modèle chargé dans LM Studio)
+AVATAR_LMSTUDIO__MODEL=mistralai/Mistral-7B-Instruct-v0.3
+
+# Prompt système pour définir le comportement de l'assistant
+AVATAR_LMSTUDIO__SYSTEM_PROMPT=Tu es une assistante virtuelle intelligente et amicale nommée Inès. Réponds de manière concise et naturelle, comme dans une conversation orale. Évite les listes à puces et le markdown complexe. Tes réponses doivent être courtes (1-2 phrases maximum).
+
+# Température pour la génération (0.0 = déterministe, 1.0 = très créatif)
+# Valeur recommandée : 0.7
+AVATAR_LMSTUDIO__TEMPERATURE=0.7
+
+# Nombre maximum de tokens dans la réponse (réduire pour des réponses plus courtes et rapides)
+AVATAR_LMSTUDIO__MAX_TOKENS=150
+
+# Top-p (nucleus sampling) - contrôle la diversité des réponses
+# Valeur recommandée : 0.9
+AVATAR_LMSTUDIO__TOP_P=0.9
+
+# Timeout pour les requêtes vers LM Studio (en secondes)
+AVATAR_LMSTUDIO__REQUEST_TIMEOUT=45.0
+
+# ============================================================================
+# Configuration XTTS (Synthèse Vocale)
+# ============================================================================
+
+# Modèle XTTS à utiliser
+AVATAR_XTTS__MODEL_NAME=tts_models/multilingual/multi-dataset/xtts_v2
+
+# Langue de synthèse vocale (code ISO 639-1, ex: fr, en, es, de)
+AVATAR_XTTS__LANGUAGE=fr
+
+# Utiliser l'accélération GPU
+# Sur Mac Silicon : utilise automatiquement Metal (MPS)
+# Sur Linux/Windows avec CUDA : utilise CUDA
+# Sur CPU uniquement : mettre à False
+AVATAR_XTTS__USE_GPU=True
+
+# Alternative : AVATAR_XTTS__USE_CUDA (pour compatibilité avec anciennes configs)
+# AVATAR_XTTS__USE_CUDA=True
+
+# Chemin vers le fichier WAV de référence vocale (voice cloning)
+# Format : chemin absolu ou relatif au répertoire du projet
+# Exemple Mac : /Users/votre_nom/data/voice_reference.wav
+# Exemple Windows : C:/Data/voice_reference.wav
+# Exemple relatif : data/refvoice/Prompt_Recording.wav
+AVATAR_XTTS__SPEAKER_WAV=data/refvoice/Prompt_Recording.wav
+
+# ============================================================================
+# Configuration des Chemins (Optionnel - valeurs par défaut généralement OK)
+# ============================================================================
+
+# Répertoire pour les fichiers audio d'entrée (enregistrements micro)
+# AVATAR_INPUT_AUDIO_DIR=data/input
+
+# Répertoire pour les fichiers audio de sortie (synthèse vocale)
+# AVATAR_OUTPUT_AUDIO_DIR=data/output
+
+# ============================================================================
+# Notes importantes
+# ============================================================================
+# 
+# 1. Sur Mac Silicon :
+#    - AVATAR_XTTS__USE_GPU=True utilisera automatiquement Metal (MPS)
+#    - Whisper utilisera le CPU (faster-whisper ne supporte pas MPS)
+#
+# 2. Sur Linux/Windows avec CUDA :
+#    - AVATAR_XTTS__USE_GPU=True utilisera CUDA si disponible
+#    - Whisper peut utiliser CUDA si disponible
+#
+# 3. Fichier de référence vocale :
+#    - Doit être un fichier WAV de bonne qualité (16kHz ou plus)
+#    - Durée recommandée : 5-15 secondes
+#    - Parole claire, sans bruit de fond
+#
+# 4. LM Studio :
+#    - Doit être lancé avant de démarrer l'application
+#    - L'endpoint doit correspondre à l'URL configurée dans LM Studio
+#    - Le modèle doit être chargé dans LM Studio
+#
+# ============================================================================
+

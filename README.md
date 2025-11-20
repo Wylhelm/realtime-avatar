@@ -12,10 +12,37 @@ Service FastAPI qui orchestre la chaîne complète `micro → Whisper → LM Stu
 
 ## Installation
 
+### Sur Mac (Apple Silicon)
+
+```bash
+cd realtime-avatar
+python3 -m venv .venv
+source .venv/bin/activate
+pip install --upgrade pip
+
+# Installer PyTorch avec support Metal (MPS)
+# PyTorch détecte automatiquement Mac Silicon et inclut le support Metal
+pip install torch torchvision torchaudio
+
+# Installer les autres dépendances
+pip install -r requirements.txt
+```
+
+**Vérifier le support Metal** :
+```bash
+python check_metal.py
+```
+
+L'application utilisera automatiquement **Metal (MPS)** pour accélérer XTTS sur Mac Silicon. Whisper utilisera le CPU (faster-whisper ne supporte pas MPS directement, mais reste rapide avec int8).
+
+### Sur Linux/Windows
+
 ```bash
 cd realtime-avatar
 python -m venv .venv
-.venv\Scripts\activate          # PowerShell
+.venv\Scripts\activate          # PowerShell (Windows)
+# ou
+source .venv/bin/activate      # Linux/Mac
 pip install -r requirements.txt
 ```
 
@@ -30,7 +57,9 @@ AVATAR_LMSTUDIO__MODEL=mistralai/Mistral-7B-Instruct-v0.3
 AVATAR_LMSTUDIO__ENDPOINT=http://127.0.0.1:1234/v1/chat/completions
 AVATAR_AUDIO__DURATION_SECONDS=6.0
 AVATAR_XTTS__SPEAKER_WAV=C:/Data/voice_reference.wav
-AVATAR_XTTS__USE_CUDA=True
+AVATAR_XTTS__USE_GPU=True
+# Sur Mac Silicon, USE_GPU=True utilisera automatiquement Metal (MPS)
+# Sur Linux/Windows avec CUDA, cela utilisera CUDA
 ```
 
 > ℹ️ Les noms imbriqués utilisent deux underscores `__` (convention Pydantic).  
@@ -144,6 +173,7 @@ python test_e2e.py http://127.0.0.1:8000
 - **Précalcul de l'embedding vocal** : L'embedding de la voix de référence (speaker embedding) est précalculé une seule fois au démarrage et réutilisé pour toutes les synthèses vocales, évitant le recalcul coûteux à chaque requête (gain de plusieurs secondes par requête).
 - **Session HTTP réutilisable** : Les requêtes vers LM Studio utilisent une session HTTP persistante pour bénéficier du pooling de connexions et réduire la latence.
 - **Cache des modèles** : Les modèles chargés restent en mémoire entre les requêtes grâce à un cache manuel.
+- **Support Metal (Mac Silicon)** : Sur Mac avec Apple Silicon, XTTS utilise automatiquement Metal (MPS) pour l'accélération GPU, offrant des performances similaires à CUDA.
 
 ## Notes
 

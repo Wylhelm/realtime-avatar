@@ -12,6 +12,7 @@ import numpy as np
 import torch
 
 from app.config import XTTSSettings
+from app.utils import get_best_device, is_gpu_available
 
 logger = logging.getLogger(__name__)
 
@@ -34,11 +35,20 @@ class XTTSService:
     def model(self) -> TTS:
         """Lazy-load the XTTS model on first access."""
         if self._model is None:
-            device = "cuda" if (self.settings.use_cuda and torch.cuda.is_available()) else "cpu"
+            # Determine device: prefer GPU if enabled in settings
+            use_gpu = getattr(self.settings, 'use_gpu', self.settings.use_cuda)
+            if use_gpu:
+                device = get_best_device()
+            else:
+                device = "cpu"
+            
+            # TTS API uses gpu=True for CUDA, but we need to handle MPS separately
+            use_gpu_for_tts = (device == "cuda")
             logger.info("Loading XTTS model '%s' (device=%s)", self.settings.model_name, device)
-            self._model = TTS(self.settings.model_name, gpu=(device == "cuda"))
-            # Ensure model is on correct device
-            if device == "cuda":
+            self._model = TTS(self.settings.model_name, gpu=use_gpu_for_tts)
+            
+            # Move model to correct device (MPS or CUDA)
+            if device in ("cuda", "mps"):
                 try:
                     self._model.to(device)
                     logger.info("XTTS model moved to %s", device)
@@ -77,13 +87,16 @@ class XTTSService:
                         self._gpt_cond_latent, self._speaker_embedding = result
                         self._speaker_wav_path = speaker_wav_path
                         
-                        # Ensure embeddings are on GPU if CUDA is available
-                        if self.settings.use_cuda and torch.cuda.is_available():
-                            if isinstance(self._gpt_cond_latent, torch.Tensor):
-                                self._gpt_cond_latent = self._gpt_cond_latent.to('cuda')
-                            if isinstance(self._speaker_embedding, torch.Tensor):
-                                self._speaker_embedding = self._speaker_embedding.to('cuda')
-                            logger.info("Speaker embeddings moved to GPU")
+                        # Ensure embeddings are on GPU if available
+                        use_gpu = getattr(self.settings, 'use_gpu', self.settings.use_cuda)
+                        if use_gpu:
+                            device = get_best_device()
+                            if device in ("cuda", "mps"):
+                                if isinstance(self._gpt_cond_latent, torch.Tensor):
+                                    self._gpt_cond_latent = self._gpt_cond_latent.to(device)
+                                if isinstance(self._speaker_embedding, torch.Tensor):
+                                    self._speaker_embedding = self._speaker_embedding.to(device)
+                                logger.info("Speaker embeddings moved to %s", device)
                         
                         logger.info("Speaker embeddings computed successfully")
                         return
@@ -97,13 +110,16 @@ class XTTSService:
                 self._gpt_cond_latent, self._speaker_embedding = result
                 self._speaker_wav_path = speaker_wav_path
                 
-                # Ensure embeddings are on GPU if CUDA is available
-                if self.settings.use_cuda and torch.cuda.is_available():
-                    if isinstance(self._gpt_cond_latent, torch.Tensor):
-                        self._gpt_cond_latent = self._gpt_cond_latent.to('cuda')
-                    if isinstance(self._speaker_embedding, torch.Tensor):
-                        self._speaker_embedding = self._speaker_embedding.to('cuda')
-                    logger.info("Speaker embeddings moved to GPU")
+                # Ensure embeddings are on GPU if available
+                use_gpu = getattr(self.settings, 'use_gpu', self.settings.use_cuda)
+                if use_gpu:
+                    device = get_best_device()
+                    if device in ("cuda", "mps"):
+                        if isinstance(self._gpt_cond_latent, torch.Tensor):
+                            self._gpt_cond_latent = self._gpt_cond_latent.to(device)
+                        if isinstance(self._speaker_embedding, torch.Tensor):
+                            self._speaker_embedding = self._speaker_embedding.to(device)
+                        logger.info("Speaker embeddings moved to %s", device)
                 
                 logger.info("Speaker embeddings computed successfully")
                 return
@@ -121,13 +137,13 @@ class XTTSService:
         logger.info("XTTS model '%s' preloaded successfully", self.settings.model_name)
         
         # Verify GPU usage
-        if self.settings.use_cuda:
+        use_gpu = getattr(self.settings, 'use_gpu', self.settings.use_cuda)
+        if use_gpu:
             try:
-                if torch.cuda.is_available():
-                    synthesizer = self.model.synthesizer
-                    if hasattr(synthesizer, 'tts_model'):
-                        device = next(synthesizer.tts_model.parameters()).device
-                        logger.info("XTTS model device: %s", device)
+                synthesizer = self.model.synthesizer
+                if hasattr(synthesizer, 'tts_model'):
+                    device = next(synthesizer.tts_model.parameters()).device
+                    logger.info("XTTS model device: %s", device)
             except Exception as exc:
                 logger.debug("Could not verify GPU usage: %s", exc)
         
@@ -187,6 +203,7 @@ class XTTSService:
                     logger.info("First audio chunk generated in %.4fs", time.perf_counter() - start_time)
                 
                 if isinstance(chunk, torch.Tensor):
+                    # Move to CPU before converting to numpy
                     chunk = chunk.cpu().numpy()
                 full_audio.append(chunk)
                 
@@ -241,6 +258,7 @@ class XTTSService:
             
             for i, chunk in enumerate(chunks):
                 if isinstance(chunk, torch.Tensor):
+                    # Move to CPU before converting to numpy
                     chunk = chunk.cpu().numpy()
                 
                 chunk = np.ascontiguousarray(chunk)
